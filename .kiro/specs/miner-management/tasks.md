@@ -507,7 +507,7 @@ These follow design "Testing strategy" (TS0–TS9), "TS8 confirmations" and the 
   - _Done when:_ the suite passes, or each failing test is reported with the defect it shows.
 
 - [x] 18a. README: overview, running the app and running the tests
-  - _Note (2026-12-08): README.md was created and its links resolve. The clone URL is a `<repo-url>` placeholder until task 31. The minimum Compose version is 2.17, not checked against the release notes._
+  - _Note (2026-12-08): README.md was created and its links resolve. The clone URL was a `<repo-url>` placeholder until task 31, which filled it in. The minimum Compose version is 2.17, not checked against the release notes._
   - **Sections:**
     - what the app is;
     - **Run it:** the two Docker commands, changing the port, the first-build time, and troubleshooting (clock drift for TOTP, port in use);
@@ -839,21 +839,24 @@ One writer at a time. Every fix keeps the suite and Pint green. A changed behavi
   - _Files: none_
   - _Depends: 27_
   - _Done when:_ the result is `pass`, with every risk that needs acceptance accepted by the user.
-- [ ] 29. `git init` and the first commit
+- [x] 29. `git init` and the first commit
+  - _Note (2026-12-08): commit f4be781 on `main`, 268 files (the same list as the gate manifest). The extra secret scan of the two spec files changed after the gate found nothing. No `.env`, `*.sqlite` or key file is tracked._
   - Run a secret scan of the staged files first. Check that `.gitattributes` is present and that no `.env`, `*.sqlite` or key file is staged.
   - _Owner: lead_
   - _Files: none_
   - _Depends: 28_
   - _Approval: `git init` and the commit message, each asked separately._
   - _Done when:_ `git status` is clean, and `git ls-files` contains no `.env`, `*.sqlite` or `*.key` file.
-- [ ] 30. Clean-checkout run
+- [x] 30. Clean-checkout run
+  - _Note (2026-12-08): a fresh clone of f4be781 (no `.env`, no `vendor`) ran `docker compose up --build --wait` (healthy in 19 s, `/up` 200, `/login` 200, key and database created) and `docker compose run --rm --build test` (1302 passed, 50 s). Compose project `minerclean` on port 8002, removed afterwards._
   - Clone the local repository into a temporary folder and run the README's start and test commands verbatim.
   - _Requirements: 8.5, 9.1, NFR-8_
   - _Owner: test_
   - _Files: none_
   - _Depends: 29_
   - _Done when:_ both commands succeed and `/up` returns 200 from the clone.
-- [ ] 31. Publish to GitHub
+- [x] 31. Publish to GitHub
+  - _Note (2026-12-08): public repository https://github.com/a-eslami/miner-management created; `main` pushed. The README clone URL is filled in. The owner settings below are for the repository owner to apply in GitHub._
   - Create the public GitHub repository and push.
   - _Owner: lead_
   - _Files: none_

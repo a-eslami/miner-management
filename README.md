@@ -20,7 +20,7 @@ log, and upload a profile picture. This repository is the Part 1 build of the ex
 1. Get the code:
 
    ```sh
-   git clone <repo-url> miner-management
+   git clone https://github.com/a-eslami/miner-management.git miner-management
    cd miner-management
    ```
 
