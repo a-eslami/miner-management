@@ -1,0 +1,201 @@
+# Security gate for miner-management (task 21; security-engineer minimum scan set; ADR-38).
+#
+# One job, "security-gate", which is also its status-check name. It must be a required check on
+# main; GitHub only enforces that once the repository owner adds it to a ruleset or branch
+# protection rule. A green run is evidence for the gate, not a gate decision: deploys and releases
+# still need the security engineer's gate result. There are no deploy or release jobs.
+#
+# Scans (pinned versions, no global installs; every scan runs even when an earlier one fails, and
+# any finding fails the job):
+#   detect-secrets 1.5.0   every file in the checkout except git's own .git/ metadata. Fails on any
+#                          finding not in the ALLOWED list in that step. Each entry is a finding
+#                          the gate-3 security review classed as a false positive and the user
+#                          accepted on 2026-12-08 (ADR-38); add one only with the same review and
+#                          acceptance. No baseline file and never a baseline update.
+#   semgrep 1.187.0        registry ruleset p/default, metrics off, --error.
+#   checkov 3.4.11         Dockerfile, compose and workflow files. No checks skipped; a skip needs
+#                          a written reason and the user's acceptance.
+#   zizmor 1.33.1          .github/workflows, offline, fails on low or higher (ADR-38).
+#   composer audit         composer.lock (dev packages included), in the Composer image pinned by
+#                          the Dockerfile's "FROM composer:...@sha256:... AS composer" line (same
+#                          version and digest as the build). The compose "test" service cannot be
+#                          used: it has no network.
+#   npm audit              package-lock.json, dev packages included (Vite and Tailwind build the
+#                          shipped assets), fails on high or critical (ADR-38); in the Node image
+#                          pinned by the Dockerfile's "FROM node:...@sha256:... AS assets" line
+#                          (same version and digest as the build).
+#
+# Hardening: read-only GITHUB_TOKEN, no repository secrets, actions pinned to full commit SHAs,
+# checkout without persisted credentials, uv pinned with its cache off, a job timeout. Scanner
+# containers run with all capabilities dropped and the checkout mounted read-only. Triggers: push
+# to main and the unprivileged pull_request event only.
+# Later, to gate a deploy job on this workflow: add a workflow_call trigger, give this workflow a
+# concurrency group that cannot equal the caller's, and add needs: on the deploy job.
+
+name: security-gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Explicit bash: GitHub then runs every step with -e and -o pipefail.
+    shell: bash
+
+jobs:
+  security-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.5"
+          enable-cache: false
+
+      - name: Secrets (detect-secrets)
+        if: ${{ !cancelled() }}
+        run: |
+          report="$RUNNER_TEMP/detect-secrets-report.json"
+          # git's .git/ metadata is not repository content: every tracked file is in the work tree.
+          uvx detect-secrets@1.5.0 scan --all-files --exclude-files '^\.git/' > "$report"
+          python3 - "$report" <<'PY'
+          import json
+          import sys
+
+          # Reviewed false positives (gate 3 security review; accepted by the user 2026-12-08,
+          # ADR-38), one per line: filename | type | hashed_secret, as detect-secrets reports them.
+          # Categories: fixed test-fixture passwords and tokens; invalid "user:secret@" pool-URL
+          # examples; the RFC example TOTP secret; Laravel config and attribute keys such as
+          # 'password' => 'hashed' and log event-name constants; a private-key header string
+          # assembled in a test; this
+          # workflow's own run line. Anything else fails the gate.
+          ALLOWED_TEXT = """
+          .github/workflows/security-gate.yml | Secret Keyword | b32c2bca41a94cad260106d5549c2a54bc7bdfb8
+          README.md | Basic Auth Credentials | e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4
+          app/Models/User.php | Secret Keyword | 6318553899daae2941718c02508aeee938af1a1c
+          app/Support/SecurityLog.php | Secret Keyword | 2c0b3e4e923dcf13ce453335de10ebade8de318b
+          app/Support/SecurityLog.php | Secret Keyword | 5db79fb96d3263a12da1431ca474de2499ea46a1
+          config/fortify.php | Secret Keyword | 5b7dcd14a4faa2cdd54cf6eb8d4bc35da31914a1
+          tests/Feature/Accessibility/AccessibleMarkupTest.php | Secret Keyword | 1867ad0d769f98dbb2c03010014792595ebc0eba
+          tests/Feature/Accessibility/AccessibleMarkupTest.php | Secret Keyword | a0f4ea7d91495df92bbac2e2149dfb850fe81396
+          tests/Feature/Auth/SessionLifecycleTest.php | Secret Keyword | 8c89ea6b5c7318e9a7ad562226bcbdf3e6e364b1
+          tests/Feature/Auth/SessionLifecycleTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/Auth/SignInTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/Auth/SignInThrottleTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/AuthSmoke/AuthPagesTest.php | Secret Keyword | 5d2985c4f3c0724c46e8f6030f43e494b86d9965
+          tests/Feature/AuthSmoke/AuthPagesTest.php | Secret Keyword | a0f4ea7d91495df92bbac2e2149dfb850fe81396
+          tests/Feature/AuthSmoke/AuthPagesTest.php | Secret Keyword | fefda504251b73d30a7cf3d047d241388a3c11b3
+          tests/Feature/AuthSmoke/LoginRateLimitTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/AuthSmoke/PasswordConfirmRateLimitTest.php | Secret Keyword | d44f3850430e749fdac28a2f83d0b69eb87aa53a
+          tests/Feature/AuthSmoke/RememberMeIgnoredTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/AuthSmoke/SignInTest.php | Secret Keyword | 8c89ea6b5c7318e9a7ad562226bcbdf3e6e364b1
+          tests/Feature/AuthSmoke/SignInTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/Baseline/PipelineConfigurationTest.php | Secret Keyword | abf7aad6438836dbe526aa231abde2d0eef74d42
+          tests/Feature/Baseline/PipelineConfigurationTest.php | Secret Keyword | daeab99aec0badac3bdba3a3ece77bc0a6577aae
+          tests/Feature/Baseline/SecurityLogTest.php | Secret Keyword | e38caa9d4742d1c56643423e9565d9ad0b21de3d
+          tests/Feature/Meta/RepositoryHygieneTest.php | Private Key | 27c6929aef41ae2bcadac15ca6abcaff72cda9cd
+          tests/Feature/Miners/ChangePoolUrlTest.php | Basic Auth Credentials | 28f850ae66d710d8a0ffe547fd3aff47035e758f
+          tests/Feature/MinersSmoke/AddMinerTest.php | Basic Auth Credentials | e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4
+          tests/Feature/PoolChangeSmoke/ChangePoolUrlTest.php | Basic Auth Credentials | 28f850ae66d710d8a0ffe547fd3aff47035e758f
+          tests/Feature/Privacy/PrivacyJourney.php | Base64 High Entropy String | db9f395cd850a6f4955906448e2c580e621e0a50
+          tests/Feature/Privacy/PrivacyJourney.php | Secret Keyword | 8e3c412b58ed77792f97dd817c06fbd93b3237dc
+          tests/Feature/Privacy/PrivacyJourney.php | Secret Keyword | a7f61d0e30e962874732088bf1817f1da46d92a4
+          tests/Feature/Security/CsrfProtectionTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/Security/OutputEscapingTest.php | Secret Keyword | b2ce34415c25e8ec2dff869f2b6fe3e78bb9e21d
+          tests/Feature/Security/OutputEscapingTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/Security/PasswordHashingTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/Security/PasswordHashingTest.php | Secret Keyword | dd8a77a56dd330b459cca2f6cbc44ebd602b0984
+          tests/Feature/Security/SecurityEventLogTest.php | Base64 High Entropy String | 67077c40531d0f04bda57a1074600d2e1d13e6ef
+          tests/Feature/Security/SecurityEventLogTest.php | Secret Keyword | 1a91d62f7ca67399625a4368a6ab5d4a3baa6073
+          tests/Feature/Security/SecurityEventLogTest.php | Secret Keyword | b2ea2b1ce1d2ac707ad90569d616a4a4925c2a35
+          tests/Feature/Security/SecurityHeadersTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/Security/SessionCookieTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/Support/TwoFactorHelpersTest.php | Secret Keyword | b45f45778b698a6b98d56f4d59dc65c890e7eff6
+          tests/Feature/TwoFactor/TwoFactorScenarios.php | Secret Keyword | 616b11dafe971e70dd107aa8bc828c5af994e554
+          tests/Feature/TwoFactor/TwoFactorSetupTest.php | Secret Keyword | 423734dddb1bbde337ee6538f34016a8e4e69dfa
+          tests/Feature/TwoFactor/TwoFactorSetupTest.php | Secret Keyword | da12a5d8f43731c5015a3e4b221a3308f0cd6b54
+          tests/Feature/TwoFactorSmoke/AuthenticationEventLogTest.php | Secret Keyword | 9eea41eea973e4a4debe7acee6b5c3898172feb7
+          tests/Feature/TwoFactorSmoke/InteractsWithTwoFactor.php | Secret Keyword | 8e3c412b58ed77792f97dd817c06fbd93b3237dc
+          tests/Support/PoolUrlCases.php | Basic Auth Credentials | e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4
+          tests/Unit/PoolUrlSmokeTest.php | Basic Auth Credentials | e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4
+          tests/Unit/Rules/StratumPoolUrlTest.php | Basic Auth Credentials | e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4
+          tests/Unit/Support/FixedClockGoogle2FATest.php | Secret Keyword | b57fa0798cf182195d00866158f0f022ad324741
+          """
+          ALLOWED = {
+              tuple(part.strip() for part in line.split("|"))
+              for line in ALLOWED_TEXT.strip().splitlines()
+          }
+
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              results = json.load(fh)["results"]  # fail closed: a missing key is an error
+          if not isinstance(results, dict):
+              sys.exit("detect-secrets: unexpected report format (no results object)")
+
+          findings = [
+              (filename.replace("\\", "/").removeprefix("./"), item["type"], item["hashed_secret"], item.get("line_number", 0))
+              for filename, items in sorted(results.items())
+              for item in items
+          ]
+          open_findings = [f for f in findings if f[:3] not in ALLOWED]
+          for filename, kind, hashed, line in open_findings:
+              # detect-secrets reports only a hash of the value, never the value itself.
+              print(f"::error file={filename},line={line}::detect-secrets: {kind} (hashed_secret {hashed})")
+          print(f"detect-secrets: {len(findings)} finding(s), {len(findings) - len(open_findings)} allowed, "
+                f"{len(open_findings)} not allowed; allow-list size {len(ALLOWED)}.")
+          sys.exit(1 if open_findings else 0)
+          PY
+
+      - name: SAST (semgrep)
+        if: ${{ !cancelled() }}
+        run: uvx semgrep@1.187.0 scan --metrics=off --config p/default --error
+
+      - name: Dockerfile, compose and workflows (checkov)
+        if: ${{ !cancelled() }}
+        run: uvx --from checkov==3.4.11 checkov -d . --compact --quiet
+
+      - name: GitHub Actions workflows (zizmor)
+        if: ${{ !cancelled() }}
+        run: uvx zizmor@1.33.1 --offline --min-severity low .github/workflows
+
+      - name: PHP dependencies (composer audit)
+        if: ${{ !cancelled() }}
+        run: |
+          # The image of the Dockerfile's "FROM <image> AS composer" stage.
+          image=$(awk 'toupper($1) == "FROM" && toupper($(NF-1)) == "AS" && $NF == "composer" { print $2; exit }' Dockerfile)
+          case "$image" in
+            composer:*@sha256:*) echo "Composer image: $image" ;;
+            *) echo "::error::the Dockerfile's composer stage is missing or not pinned by digest ('$image')"; exit 1 ;;
+          esac
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
+            --user "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer \
+            -v "$PWD:/app:ro" -w /app --entrypoint composer \
+            "$image" audit --locked --no-interaction
+
+      - name: Node dependencies (npm audit)
+        if: ${{ !cancelled() }}
+        run: |
+          # The image of the Dockerfile's "FROM <image> AS assets" stage.
+          image=$(awk 'toupper($1) == "FROM" && toupper($(NF-1)) == "AS" && $NF == "assets" { print $2; exit }' Dockerfile)
+          case "$image" in
+            node:*@sha256:*) echo "Node image: $image" ;;
+            *) echo "::error::the Dockerfile's assets stage is missing or not pinned by digest ('$image')"; exit 1 ;;
+          esac
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
+            --user node -e npm_config_cache=/tmp/npm-cache \
+            -v "$PWD:/app:ro" -w /app \
+            "$image" npm audit --audit-level=high

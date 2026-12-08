@@ -1,0 +1,109 @@
+# Reviewer and CI stack (design.md "Deployment and operations"; ADR-18 to ADR-28).
+#
+#   docker compose up --build --wait        # http://localhost:8000 (APP_PORT changes the port)
+#   docker compose run --rm --build test    # test suite: no network, no access to app data
+#   docker compose down                     # stop, keep data
+#   docker compose down -v                  # stop and delete the database, uploads and app key
+#
+# Nothing here holds a secret. APP_KEY is never set: the app entrypoint creates
+# storage/app.key on the data volume on first start and never overwrites it.
+# docker-compose.dev.yml is an explicit developer overlay; it is never loaded automatically.
+
+name: miner-management
+
+x-build: &build
+  context: .
+  dockerfile: Dockerfile
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+services:
+  app:
+    <<: *hardening
+    build:
+      <<: *build
+      target: app
+    image: miner-management-app:local
+    environment:
+      APP_NAME: "Miner Manager"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: http://localhost:${APP_PORT:-8000}
+      APP_KEY_FILE: /var/www/html/storage/app.key
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: info
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /var/www/html/storage/database/database.sqlite
+      SESSION_DRIVER: file
+      CACHE_STORE: database
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: log
+      FILESYSTEM_DISK: local
+      HASH_DRIVER: argon2id
+    volumes:
+      - app-data:/var/www/html/storage
+    networks: [backend]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
+
+  web:
+    <<: *hardening
+    build:
+      <<: *build
+      target: web
+    image: miner-management-web:local
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8080"
+    depends_on:
+      app:
+        condition: service_healthy
+        # Re-start nginx whenever app is re-created: nginx resolves "app" once at start.
+        restart: true
+    networks: [frontend, backend]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/up"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  test:
+    <<: *hardening
+    build:
+      <<: *build
+      target: test
+    image: miner-management-test:local
+    profiles: [test]
+    # No network and no data volume: the suite can neither call out nor touch app data.
+    network_mode: none
+    environment:
+      # Ephemeral key, created by the entrypoint inside this container's own filesystem.
+      APP_KEY_FILE: /var/www/html/storage/app.key
+
+volumes:
+  app-data: {}
+
+networks:
+  frontend: {}
+  # internal: no route out of the Docker host, so PHP has no egress.
+  backend:
+    internal: true

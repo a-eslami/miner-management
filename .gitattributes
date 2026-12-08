@@ -1,0 +1,26 @@
+* text=auto eol=lf
+
+*.blade.php diff=html
+*.css diff=css
+*.html diff=html
+*.md diff=markdown
+*.php diff=php
+
+# Container files keep LF endings on every checkout, Windows included: a CRLF entrypoint fails
+# with "/bin/sh^M: not found", and the Dockerfile build refuses one.
+*.sh text eol=lf
+docker/** text eol=lf
+Dockerfile text eol=lf
+docker-compose*.yml text eol=lf
+
+# Binary files: no line-ending conversion and no text diffs.
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.webp binary
+*.gif binary
+*.ico binary
+
+/.github export-ignore
+CHANGELOG.md export-ignore
+.styleci.yml export-ignore

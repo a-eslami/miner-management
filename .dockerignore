@@ -1,0 +1,57 @@
+# Build context filter for the Dockerfile.
+# KEEP in the context (ADR-33: in-suite repository checks read them from the test image):
+#   README.md, .gitignore, .gitattributes, .env.example, docker/, tests/
+# Never send secrets, local state or host-built dependencies into an image.
+
+# Version control, spec and editor folders
+.git
+.github
+.kiro
+.claude
+.idea
+.vscode
+.zed
+.cursor
+.codex
+.nova
+.phpactor.json
+
+# Environment files: only the placeholder example goes in
+.env
+.env.*
+!.env.example
+auth.json
+
+# Compose files are read by the Docker CLI on the host, never by the app (ADR-33)
+docker-compose*.yml
+compose*.yml
+
+# Dependencies are installed inside the build from the lockfiles
+node_modules
+vendor
+
+# Build output and local links
+public/build
+public/hot
+public/storage
+public/fonts-manifest.dev.json
+
+# Runtime state (the image gets empty directories; data lives on the app-data volume)
+storage/app/**
+storage/framework/**
+storage/logs/**
+storage/database/**
+storage/pail
+storage/*.key
+bootstrap/cache/*.php
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+database/*.sqlite*
+
+# Caches and logs
+.phpunit.cache
+.phpunit.result.cache
+**/*.log
+**/.DS_Store
+**/Thumbs.db

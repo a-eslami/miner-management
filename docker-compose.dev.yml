@@ -1,0 +1,51 @@
+# Developer overlay. NOT loaded automatically (it is deliberately not named
+# docker-compose.override.yml, which would bind-mount a clean checkout without vendor/ and break
+# the reviewer run, ADR-20). Enable it explicitly:
+#
+#   PowerShell:  $env:COMPOSE_FILE = "docker-compose.yml;docker-compose.dev.yml"
+#   bash (Linux/macOS):  export COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
+#
+#   docker compose build
+#   docker compose run --rm app composer install     # vendor/ on the host, for the IDE and tests
+#   npm ci; npm run dev                              # host Node 24; Vite writes public/hot
+#   docker compose up -d
+#   docker compose run --rm test                     # runs the suite against the working tree
+#
+# On Linux, build with your own user id so bind-mounted files stay yours:
+#   APP_UID=$(id -u) APP_GID=$(id -g) docker compose build
+
+services:
+  app:
+    build:
+      args:
+        UID: ${APP_UID:-1000}
+        GID: ${APP_GID:-1000}
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      LOG_LEVEL: debug
+    volumes:
+      - .:/var/www/html
+      - app-data:/var/www/html/storage
+      - ./docker/php/dev.ini:/usr/local/etc/php/conf.d/zz-dev.ini:ro
+    # frontend gives app egress, so composer can reach Packagist.
+    networks: [backend, frontend]
+    # composer writes vendor/ and bootstrap/cache through the bind mount.
+    read_only: false
+
+  test:
+    build:
+      args:
+        UID: ${APP_UID:-1000}
+        GID: ${APP_GID:-1000}
+    volumes:
+      - .:/var/www/html
+      - ./docker/php/dev.ini:/usr/local/etc/php/conf.d/zz-dev.ini:ro
+    # Keep the test container's storage (including its throwaway key) off the host tree.
+    tmpfs:
+      - /var/www/html/storage
+
+  web:
+    volumes:
+      # Serves the host's public/ (Vite dev server via public/hot). nginx still never runs PHP.
+      - ./public:/var/www/html/public:ro

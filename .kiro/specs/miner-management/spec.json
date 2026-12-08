@@ -1,0 +1,96 @@
+{
+  "name": "miner-management",
+  "type": "feature",
+  "phase": "release",
+  "created": "2026-12-07",
+  "approvals": {
+    "requirements": "2026-12-07",
+    "design": "2026-12-08",
+    "tasks": "2026-12-08"
+  },
+  "accepted_risks": [
+    {
+      "id": "RR1",
+      "risk": "Session cookie without `Secure` or the `__Host-` prefix on http://localhost. Production: HTTPS and `SESSION_SECURE_COOKIE=true`.",
+      "accepted_by": "user",
+      "date": "2026-12-08",
+      "scope": "local demo"
+    },
+    {
+      "id": "RR2",
+      "risk": "Registration reveals whether an email is already registered (1.2; ASVS 6.3.8 is level 3).",
+      "accepted_by": "user",
+      "date": "2026-12-08",
+      "scope": "local demo"
+    },
+    {
+      "id": "RR3",
+      "risk": "Audit IPs are the Docker gateway locally, and audit entries are kept forever. Production: a trusted proxy list and a retention period.",
+      "accepted_by": "user",
+      "date": "2026-12-08",
+      "scope": "local demo"
+    },
+    {
+      "id": "RR4",
+      "risk": "Anyone with host access can edit the SQLite audit rows; there is no hash chain.",
+      "accepted_by": "user",
+      "date": "2026-12-08",
+      "scope": "local demo"
+    },
+    {
+      "id": "RR5",
+      "risk": "With TOTP window ±1, a code is valid for about 90 s (ASVS 6.5.5 asks for 30 s at level 2). Replay is still refused (10.3).",
+      "accepted_by": "user",
+      "date": "2026-12-08",
+      "scope": "local demo"
+    },
+    {
+      "id": "RR6",
+      "risk": "Uploads above 12 MB get an nginx 413 page with no field error and no log entry carrying a user ID.",
+      "accepted_by": "user",
+      "date": "2026-12-08",
+      "scope": "local demo"
+    },
+    {
+      "id": "RR7",
+      "risk": "No personal-data export or erasure (out of scope).",
+      "accepted_by": "user",
+      "date": "2026-12-08",
+      "scope": "local demo"
+    },
+    {
+      "id": "RR8",
+      "risk": "Debian base-image packages with no upstream fix (libxml2 CVE-2026-6653 critical; util-linux, sqlite FTS5/session, curl highs); not reachable by the app.",
+      "accepted_by": "user",
+      "date": "2026-12-08",
+      "scope": "until a fix exists; re-check at each image refresh"
+    }
+  ],
+  "security_gate": {
+    "result": "pass",
+    "code_state": "sha256 9e81da28fbc3ba0e1d737481869eda139da2107150219985d9eea10a98f94c0b (268 files, manifest of files git would track, incl. .kiro/)",
+    "date": "2026-12-08",
+    "scans": [
+      "detect-secrets@1.5.0 -> 50 findings, 50 allowed, 0 not allowed",
+      "semgrep@1.187.0 p/default -> 0",
+      "checkov==3.4.11 -> Dockerfile 0 failed, GitHub Actions 0 failed",
+      "zizmor@1.33.1 --min-severity low -> 0",
+      "composer audit --locked -> 0",
+      "npm audit --audit-level=high (incl. dev) -> 0",
+      "trivy 0.77.0 app -> 1 critical / 61 high (fixable: 7 high, unreachable); web -> 3 high (fixable, unreachable); secrets 0"
+    ],
+    "not_run": [
+      "KEV lookup -> no feed queried",
+      "PHP 8.4.28 source-built runtime CVEs -> not in Trivy OS DB",
+      "zizmor online audits -> offline as in CI",
+      "checkov compose -> no compose framework; covered by docker compose config/inspect in task 25"
+    ],
+    "open_findings": {
+      "low": [
+        "G-L1: fixable but unreachable OpenSSL QUIC, zstd and busybox CVEs in the base images; clear with an image rebuild that upgrades packages"
+      ]
+    },
+    "risks_needing_acceptance": []
+  },
+  "notes": "Part 1 of a take-home build exercise; deliverable is a public GitHub repository. Full spec (not quick): touches authentication, personal data and schema. User decisions 2026-12-07: runtime is Docker (approved pulling PHP/Composer images and installing the project's Composer and npm packages into the project folder); other parts of the exercise are written questions, not code. Not yet approved: git init, commits, creating the GitHub repository, pushing. Design phase 2026-12-07: four consults merged into design.md (ADR-1..ADR-33). Requirement changes (groups A-D) re-approved by the user 2026-12-07 and merged. Residual risks RR1-RR7 open, not accepted. Tasks approved 2026-12-08 (31 tasks). User approved 2026-12-08: pulling node:24-trixie-slim and nginx/nginx-unprivileged:1.30-alpine; optional CI task 21 included. User rules for this project (2026-12-08): keep tasks small (groups 3-4 split into lettered sub-tasks; 40 tasks total); running-stack/live container checks only in task 22 (UI review in task 26 uses that stack); after task 10 reports, do not start the next task until the user says so. 2026-12-08: the user confirmed the security scope (.kiro/steering/security.md) and approved the scan tools (uvx scanners, composer/npm audit, Trivy). RR1-RR7 accepted. The user asked to continue to the end; release steps (git init, commit, repository creation, push) still need a separate yes each. Gate 2 (code review) PASS: 4 medium. Gate 3 (security review) PASS: 4 medium. The user approved 2.13, 10.11, the NFR-12 addition, RR8, the CI gate settings (ADR-38) and refreshing the base images (2026-12-08). Fix tasks F1-F7 follow. Scope note: the security agent ran one blocked egress probe to 1.1.1.1 from the app container (internal network; nothing left the Docker network); this was reported to the user. User chose faster mode for the remaining work (2026-12-08): see the tasks.md Group 5b header. Verification complete 2026-12-08: gates 1-4 passed (UI re-review ship after F7); gate 5 spec sync done. Phase set to release; the security gate (task 28) runs next."
+}

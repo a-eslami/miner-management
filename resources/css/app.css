@@ -1,0 +1,461 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+
+/*
+ * Miner Manager design tokens (task 16a). Light theme only.
+ *
+ * Contrast (WCAG 2.x ratio, checked per pair):
+ *   ink on surface 16.3, ink on canvas 15.0, ink-muted on surface 7.4 / canvas 6.8,
+ *   line-strong (input borders) on surface 4.6 / canvas 4.3, primary on surface 7.6 / canvas 7.0,
+ *   on-primary on primary 7.6 / primary-hover 10.3, danger on surface 6.6 / danger-subtle 5.9,
+ *   success on surface 6.6 / success-subtle 6.0, focus ring on surface 5.3 / canvas 4.9 /
+ *   danger-subtle 4.8 / success-subtle 4.9 / primary-subtle 4.6;
+ *   signal (decorative status light) on primary 3.5.
+ * The focus ring is drawn 2px outside the element, so it always sits on the page or card
+ * background, never on a button's own fill.
+ */
+@theme {
+    /* Type: system fonts only, nothing downloaded (NFR-10). */
+    --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+    --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, 'Liberation Mono',
+        monospace;
+
+    /* Colour: semantic names; utilities are bg-canvas, text-ink, border-line and so on. */
+    --color-canvas: #f4f6f8;
+    --color-surface: #ffffff;
+    --color-ink: #17212b;
+    --color-ink-muted: #4b5765;
+    --color-line: #d5dbe1;
+    --color-line-strong: #6b7684;
+    --color-primary: #0e5c6f;
+    --color-primary-hover: #0a4756;
+    --color-primary-subtle: #e6f1f3;
+    --color-on-primary: #ffffff;
+    --color-signal: #e8a317;
+    --color-focus: #a85400;
+    --color-danger: #b42318;
+    --color-danger-subtle: #fdf0ef;
+    --color-success: #0f6b3f;
+    --color-success-subtle: #edf7f1;
+
+    /* Layout widths: max-w-page (signed-in pages), max-w-form (sign-in card, single forms). */
+    --container-page: 72rem;
+    --container-form: 28rem;
+
+    /* Radius and elevation. */
+    --radius-control: 0.375rem;
+    --radius-card: 0.75rem;
+    --shadow-card: 0 1px 2px rgb(23 33 43 / 0.06), 0 1px 3px rgb(23 33 43 / 0.08);
+
+    /* Control size: 44px tall controls (above the 24px minimum of WCAG 2.5.8). */
+    --spacing-control: 2.75rem;
+}
+
+/*
+ * Element defaults. They also give the views restyled later (miners, profile, settings; task 16b)
+ * a coherent look: their utilities still win on spacing.
+ */
+@layer base {
+    *,
+    ::before,
+    ::after,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-line);
+    }
+
+    html {
+        color-scheme: light;
+        background-color: var(--color-canvas);
+        color: var(--color-ink);
+        font-family: var(--font-sans);
+        line-height: 1.5;
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+    }
+
+    h1,
+    h2,
+    h3 {
+        color: var(--color-ink);
+        line-height: 1.25;
+        text-wrap: balance;
+    }
+
+    h1 {
+        letter-spacing: -0.015em;
+    }
+
+    a {
+        color: var(--color-primary);
+        text-decoration-line: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.2em;
+    }
+
+    a:hover {
+        color: var(--color-primary-hover);
+        text-decoration-thickness: 2px;
+    }
+
+    /* One focus style for everything: 3px, offset 2px, 4.6:1 or more on every background. */
+    :focus-visible,
+    #error-summary:focus {
+        outline: 3px solid var(--color-focus);
+        outline-offset: 2px;
+    }
+
+    button,
+    summary {
+        cursor: pointer;
+    }
+
+    button {
+        min-height: 1.5rem;
+        border-color: var(--color-line-strong);
+        border-radius: var(--radius-control);
+        font-weight: 500;
+    }
+
+    summary {
+        min-height: 1.5rem;
+        color: var(--color-primary);
+        font-weight: 500;
+        text-decoration-line: underline;
+        text-underline-offset: 0.2em;
+        list-style: none;
+    }
+
+    summary::-webkit-details-marker {
+        display: none;
+    }
+
+    /* Open/closed marker: a triangle that points down when the details element is open. */
+    summary::before {
+        content: '';
+        display: inline-block;
+        flex: none;
+        width: 0;
+        height: 0;
+        margin-inline-end: 0.5rem;
+        border-block: 0.3125rem solid transparent;
+        border-inline-start: 0.5rem solid currentColor;
+        vertical-align: 0.05em;
+        transition: transform 120ms;
+    }
+
+    details[open] > summary::before {
+        transform: rotate(90deg);
+    }
+
+    /* Labels hold long examples (pool URLs); they wrap instead of widening the page (1.4.10). */
+    label {
+        overflow-wrap: anywhere;
+    }
+
+    input:where(:not([type='hidden'], [type='checkbox'], [type='radio'], [type='file'])),
+    select,
+    textarea {
+        min-height: var(--spacing-control);
+        border: 1px solid var(--color-line-strong);
+        border-radius: var(--radius-control);
+        background-color: var(--color-surface);
+        color: var(--color-ink);
+        font-size: 1rem;
+    }
+
+    input[aria-invalid='true'],
+    select[aria-invalid='true'],
+    textarea[aria-invalid='true'] {
+        border-width: 2px;
+        border-color: var(--color-danger);
+    }
+
+    input[type='file'] {
+        max-width: 100%;
+        font-size: 1rem;
+    }
+
+    ::file-selector-button {
+        min-height: var(--spacing-control);
+        margin-inline-end: 0.75rem;
+        padding-inline: 1rem;
+        border: 1px solid var(--color-line-strong);
+        border-radius: var(--radius-control);
+        background-color: var(--color-surface);
+        color: var(--color-ink);
+        font-weight: 500;
+        cursor: pointer;
+    }
+
+    code,
+    kbd,
+    samp,
+    pre {
+        font-family: var(--font-mono);
+        font-size: 0.9375em;
+    }
+
+    /* Long user data (names, pool URLs up to 255 characters) wraps instead of overflowing. */
+    code,
+    td,
+    th,
+    dd {
+        overflow-wrap: anywhere;
+    }
+
+    table {
+        font-variant-numeric: tabular-nums;
+    }
+
+    th,
+    td {
+        padding: 0.625rem 0.75rem;
+        border-bottom: 1px solid var(--color-line);
+        vertical-align: top;
+    }
+
+    /* Column headers keep whole words, so narrow tables do not split them mid-word. */
+    thead th {
+        overflow-wrap: normal;
+        color: var(--color-ink-muted);
+        font-size: 0.875rem;
+        font-weight: 600;
+    }
+
+    tbody th {
+        font-weight: 500;
+    }
+}
+
+@layer components {
+    /* Skip link: hidden until it has keyboard focus, then shown at the top left. */
+    .skip-link {
+        position: absolute;
+        inset-inline-start: 1rem;
+        top: 0.75rem;
+        z-index: 50;
+        padding: 0.625rem 1rem;
+        border-radius: var(--radius-control);
+        background-color: var(--color-surface);
+        color: var(--color-primary);
+        font-weight: 600;
+        box-shadow: var(--shadow-card);
+        transform: translateY(-200%);
+    }
+
+    .skip-link:focus {
+        transform: none;
+    }
+
+    /* Brand: a small "chip" with a status light, drawn in CSS (no image, no inline SVG). */
+    .brand-link {
+        display: inline-flex;
+        min-height: var(--spacing-control);
+        align-items: center;
+        gap: 0.625rem;
+        color: var(--color-ink);
+        font-size: 1.0625rem;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        text-decoration-line: none;
+    }
+
+    .brand-link:hover {
+        color: var(--color-ink);
+    }
+
+    .brand-mark {
+        position: relative;
+        display: inline-block;
+        width: 1.375rem;
+        height: 1.375rem;
+        flex: none;
+        border-radius: 0.3125rem;
+        background-color: var(--color-primary);
+        box-shadow: inset 0 0 0 3px var(--color-primary), inset 0 0 0 4px rgb(255 255 255 / 0.35);
+    }
+
+    .brand-mark::after {
+        content: '';
+        position: absolute;
+        top: 0.3125rem;
+        inset-inline-end: 0.3125rem;
+        width: 0.375rem;
+        height: 0.375rem;
+        border-radius: 9999px;
+        background-color: var(--color-signal);
+    }
+
+    /* Main navigation. The current page is marked by weight, a tint and a bar, not colour alone. */
+    .nav-link {
+        display: inline-flex;
+        min-height: var(--spacing-control);
+        align-items: center;
+        padding-inline: 0.75rem;
+        border-radius: var(--radius-control);
+        color: var(--color-ink-muted);
+        font-weight: 500;
+        text-decoration-line: none;
+    }
+
+    .nav-link:hover {
+        background-color: var(--color-canvas);
+        color: var(--color-ink);
+    }
+
+    .nav-link[aria-current='page'] {
+        background-color: var(--color-primary-subtle);
+        color: var(--color-primary);
+        font-weight: 700;
+        box-shadow: inset 0 -3px 0 var(--color-primary);
+    }
+
+    /* Buttons (also used on links that act as buttons). */
+    .btn {
+        display: inline-flex;
+        min-height: var(--spacing-control);
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 0.5rem 1.25rem;
+        border: 1px solid transparent;
+        border-radius: var(--radius-control);
+        font-weight: 600;
+        line-height: 1.25;
+        text-align: center;
+        text-decoration-line: none;
+        transition-property: background-color, border-color, color;
+        transition-duration: 120ms;
+    }
+
+    .btn-primary {
+        background-color: var(--color-primary);
+        color: var(--color-on-primary);
+    }
+
+    .btn-primary:hover {
+        background-color: var(--color-primary-hover);
+        color: var(--color-on-primary);
+    }
+
+    .btn-secondary {
+        border-color: var(--color-line-strong);
+        background-color: var(--color-surface);
+        color: var(--color-ink);
+    }
+
+    .btn-secondary:hover {
+        background-color: var(--color-canvas);
+        color: var(--color-ink);
+    }
+
+    /* Surfaces. */
+    .card {
+        border: 1px solid var(--color-line);
+        border-radius: var(--radius-card);
+        background-color: var(--color-surface);
+        box-shadow: var(--shadow-card);
+    }
+
+    /* Secondary text under a heading. */
+    .lede {
+        color: var(--color-ink-muted);
+    }
+
+    /* Task 16b additions: miner, profile and 2FA settings pages. */
+
+    /* Destructive action, outlined so it is not the most prominent button on the page. */
+    .btn-danger {
+        border-color: var(--color-danger);
+        background-color: var(--color-surface);
+        color: var(--color-danger);
+    }
+
+    .btn-danger:hover {
+        background-color: var(--color-danger-subtle);
+        color: var(--color-danger);
+    }
+
+    /*
+     * Wide tables scroll inside their own region instead of the page (no sideways page scroll at
+     * 375px). The region is focusable and labelled, so keyboard users can scroll it too.
+     */
+    .table-scroll {
+        overflow-x: auto;
+        border: 1px solid var(--color-line);
+        border-radius: var(--radius-control);
+        background-color: var(--color-surface);
+    }
+
+    .data-table {
+        width: 100%;
+        min-width: 44rem;
+        border-collapse: collapse;
+        text-align: start;
+    }
+
+    .data-table th,
+    .data-table td {
+        overflow-wrap: break-word;
+    }
+
+    .data-table thead th {
+        background-color: var(--color-canvas);
+        text-align: start;
+        white-space: nowrap;
+    }
+
+    .data-table tbody th {
+        text-align: start;
+    }
+
+    .data-table tbody tr:last-child > * {
+        border-bottom: 0;
+    }
+
+    .data-table tbody tr:hover > * {
+        background-color: var(--color-canvas);
+    }
+
+    /* A value the user copies by hand: setup key, recovery codes. */
+    .code-block {
+        border: 1px solid var(--color-line);
+        border-radius: var(--radius-control);
+        background-color: var(--color-canvas);
+        padding: 0.75rem 1rem;
+        font-family: var(--font-mono);
+        letter-spacing: 0.05em;
+        overflow-wrap: anywhere;
+    }
+
+    /* Numbered step marker on the 2FA setup page. */
+    .step-number {
+        display: inline-flex;
+        width: 1.75rem;
+        height: 1.75rem;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        border-radius: 9999px;
+        background-color: var(--color-primary);
+        color: var(--color-on-primary);
+        font-size: 0.875rem;
+        font-weight: 700;
+    }
+}
+
+/* Reduced motion: no transitions or animations at all. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+    }
+}

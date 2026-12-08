@@ -1,0 +1,268 @@
+# CI for miner-management (task 21; design.md "Deployment and operations" -> "Optional CI").
+#
+# Jobs (each job id is also its status-check name):
+#   lint   Builds the test image, then runs Laravel Pint in check mode (no files are changed).
+#   test   The README test command: docker compose run --rm --build test
+#          (the test service has no network and no data volume; requirement 8.5).
+#   smoke  1. docker compose --profile test config (NFR-12, ADR-21, code review M3):
+#             - the app port is published on 127.0.0.1 only;
+#             - app gets APP_DEBUG "false", CACHE_STORE database, SESSION_DRIVER file and
+#               APP_KEY_FILE, and no service gets APP_KEY;
+#             - app and web have read_only: true;
+#             - every service drops ALL capabilities and sets no-new-privileges, and none is
+#               privileged, uses the host network or mounts the Docker socket.
+#          2. docker compose up --build --wait, then the task 2 / task 22 curl checks against
+#             http://127.0.0.1:8000:
+#             - /up returns 200;
+#             - an unknown Host header gets an empty reply (nginx 444, curl exit 52);
+#             - /x.php, /index.php, /storage/x and /.env return 404 with nginx's own error body
+#               (<center>nginx</center>), because a 404 status alone cannot tell nginx from Laravel,
+#               and with nginx's Content-Security-Policy header;
+#             - /login sends nosniff, strict-origin-when-cross-origin, DENY and a CSP with
+#               frame-ancestors 'none' and no 'unsafe-inline' in script-src (NFR-2).
+#          3. docker compose down -v, always.
+# The security scans run in security-gate.yml (job "security-gate"), a separate workflow so its
+# commands and thresholds live in one file and its check name stays "security-gate".
+#
+# Required checks: test, smoke and security-gate (lint is recommended too). GitHub only enforces
+# them once the repository owner adds them to a ruleset or branch protection rule on main.
+#
+# Hardening: read-only GITHUB_TOKEN, no repository secrets, every action pinned to a full commit
+# SHA, checkout without persisted credentials, a timeout on every job. Triggers: push to main and
+# the unprivileged pull_request event only (fork pull requests get no secrets and no write token).
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Explicit bash: GitHub then runs every step with -e and -o pipefail.
+    shell: bash
+
+env:
+  BUILDKIT_PROGRESS: plain
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docker and Compose versions
+        run: |
+          docker version
+          docker compose version
+
+      - name: Build the test image
+        # --profile test: the test service is in the "test" profile.
+        run: docker compose --profile test build test
+
+      - name: Pint (check only)
+        run: docker compose run --rm test vendor/bin/pint --test
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docker and Compose versions
+        run: |
+          docker version
+          docker compose version
+
+      - name: Test suite (README command)
+        run: docker compose run --rm --build test
+
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE_URL: http://127.0.0.1:8000
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docker and Compose versions
+        run: |
+          docker version
+          docker compose version
+
+      - name: Compose config (NFR-12 hardening, app environment, no APP_KEY)
+        run: |
+          config="$RUNNER_TEMP/compose-config.json"
+          docker compose --profile test config --format json > "$config"
+          python3 - "$config" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              services = json.load(fh)["services"]
+          problems = []
+
+          def check(ok, message):
+              print(("PASS  " if ok else "::error::") + message)
+              if not ok:
+                  problems.append(message)
+
+          check({"app", "web", "test"} <= set(services), "services app, web and test are defined")
+
+          # Ports: every published port is bound to 127.0.0.1; web publishes 127.0.0.1:8000 -> 8080.
+          ports = [(name, p) for name, s in services.items() for p in (s.get("ports") or [])]
+          check(bool(ports) and all(p.get("host_ip") == "127.0.0.1" for _, p in ports),
+                "every published port is bound to 127.0.0.1: %s" % [(n, p.get("host_ip"), p.get("published")) for n, p in ports])
+          check(any(n == "web" and p.get("host_ip") == "127.0.0.1" and str(p.get("published")) == "8000"
+                    and p.get("target") == 8080 for n, p in ports),
+                "web publishes 127.0.0.1:8000 -> 8080")
+
+          # Application environment (the key lives in a file on the data volume, never in APP_KEY).
+          app_env = services.get("app", {}).get("environment") or {}
+          for key, expected in (("APP_DEBUG", "false"), ("CACHE_STORE", "database"), ("SESSION_DRIVER", "file")):
+              check(app_env.get(key) == expected, f"app {key} is {expected!r} (got {app_env.get(key)!r})")
+          check(bool(app_env.get("APP_KEY_FILE")), "app sets APP_KEY_FILE")
+          for name, s in services.items():
+              check("APP_KEY" not in (s.get("environment") or {}), f"{name} has no APP_KEY variable")
+
+          # Container hardening.
+          for name in ("app", "web"):
+              check(services.get(name, {}).get("read_only") is True, f"{name} has read_only: true")
+          for name, s in services.items():
+              check("ALL" in (s.get("cap_drop") or []), f"{name} drops ALL capabilities")
+              check(any(o.replace("=", ":") in ("no-new-privileges", "no-new-privileges:true")
+                        for o in (s.get("security_opt") or [])), f"{name} sets no-new-privileges")
+              check(s.get("privileged") is not True, f"{name} is not privileged")
+              check(s.get("network_mode") != "host", f"{name} does not use the host network")
+              check(not any("docker.sock" in str(v.get("source", "")) for v in (s.get("volumes") or [])),
+                    f"{name} does not mount the Docker socket")
+
+          print(f"Compose config: {len(problems)} problem(s).")
+          sys.exit(1 if problems else 0)
+          PY
+
+      - name: Start the reviewer stack
+        run: docker compose up --build --wait --wait-timeout 300
+
+      - name: curl checks
+        run: |
+          fails=0
+          pass() { printf 'PASS  %s\n' "$1"; }
+          fail() { printf '::error::%s\n' "$1"; fails=$((fails + 1)); }
+          headers="$RUNNER_TEMP/headers.txt"
+
+          # First value of a response header in $headers; name matched case-insensitively, CR stripped.
+          header_value() {
+            awk -v name="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" '
+              { sub(/\r$/, "") }
+              index($0, ":") > 0 && tolower(substr($0, 1, index($0, ":") - 1)) == name {
+                value = substr($0, index($0, ":") + 1); sub(/^[ \t]+/, "", value); sub(/[ \t]+$/, "", value)
+                print value; exit
+              }' "$headers"
+          }
+          expect_header() {
+            actual=$(header_value "$1")
+            if [ "$actual" = "$2" ]; then pass "/login $1: $2"; else fail "/login $1 is '$actual', expected '$2'"; fi
+          }
+
+          # /up -> 200
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/up") || status=000
+          if [ "$status" = 200 ]; then pass "/up -> 200"; else fail "/up returned $status, expected 200"; fi
+
+          # Unknown Host header: nginx's default server closes the connection (444), so curl
+          # reports an empty reply (exit 52).
+          rc=0
+          curl -sS -o /dev/null -H 'Host: unknown-host.example' "$BASE_URL/up" 2> /dev/null || rc=$?
+          if [ "$rc" = 52 ]; then pass "unknown Host -> empty reply (curl exit 52)"; else fail "unknown Host: curl exit $rc, expected 52 (empty reply)"; fi
+
+          # nginx refuses these itself: 404 with nginx's error body (not a Laravel 404 page) and
+          # nginx's own Content-Security-Policy header.
+          body="$RUNNER_TEMP/body.txt"
+          for path in /x.php /index.php /storage/x /.env; do
+            : > "$body"
+            : > "$headers"
+            status=$(curl -sS -D "$headers" -o "$body" -w '%{http_code}' "$BASE_URL$path") || status=000
+            if [ "$status" = 404 ] && grep -qF '<center>nginx</center>' "$body"; then
+              pass "$path -> 404 from nginx"
+            elif [ "$status" = 404 ]; then
+              fail "$path returned 404 without the nginx marker (answered by the application, not nginx)"
+            else
+              fail "$path returned $status, expected 404 from nginx"
+            fi
+            nginx_csp=$(header_value Content-Security-Policy)
+            if printf '%s' "$nginx_csp" | grep -qF "frame-ancestors 'none'"; then
+              pass "$path 404 has a Content-Security-Policy: $nginx_csp"
+            else
+              fail "$path 404 has no Content-Security-Policy with frame-ancestors 'none' (got '$nginx_csp')"
+            fi
+          done
+
+          # Security headers on /login (NFR-2).
+          : > "$headers"
+          status=$(curl -sS -D "$headers" -o /dev/null -w '%{http_code}' "$BASE_URL/login") || status=000
+          if [ "$status" = 200 ]; then pass "/login -> 200"; else fail "/login returned $status, expected 200"; fi
+          expect_header X-Content-Type-Options nosniff
+          expect_header Referrer-Policy strict-origin-when-cross-origin
+          expect_header X-Frame-Options DENY
+
+          csp=$(header_value Content-Security-Policy)
+          echo "CSP: $csp"
+          # One CSP directive by name (case-insensitive), whitespace-normalised.
+          directive() {
+            printf '%s' "$csp" | tr ';' '\n' \
+              | awk -v d="$1" '{ $1 = $1 } tolower($1) == d { print; exit }'
+          }
+          if [ -z "$csp" ]; then
+            fail "/login has no Content-Security-Policy header"
+          else
+            frame_ancestors=$(directive frame-ancestors)
+            if [ "$frame_ancestors" = "frame-ancestors 'none'" ]; then
+              pass "CSP frame-ancestors 'none'"
+            else
+              fail "CSP frame-ancestors is '$frame_ancestors', expected frame-ancestors 'none'"
+            fi
+            # script-src, or default-src when script-src is absent (CSP fallback rule).
+            script_src=$(directive script-src)
+            [ -n "$script_src" ] || script_src=$(directive default-src)
+            if [ -z "$script_src" ]; then
+              fail "CSP has neither script-src nor default-src"
+            elif printf '%s' "$script_src" | grep -qiF "'unsafe-inline'"; then
+              fail "CSP script source list allows 'unsafe-inline': $script_src"
+            else
+              pass "CSP script source list without 'unsafe-inline': $script_src"
+            fi
+          fi
+
+          if [ "$fails" -ne 0 ]; then
+            echo "$fails smoke check(s) failed."
+            exit 1
+          fi
+          echo "All smoke checks passed."
+
+      - name: Stack status and logs (on failure)
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --timestamps
+
+      - name: Stop the stack and delete its volume
+        if: always()
+        run: docker compose down -v --remove-orphans

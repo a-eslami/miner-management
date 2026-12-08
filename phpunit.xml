@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Test isolation (design.md "Testing strategy" TS0 and "Deployment and operations" > "Test isolation").
+    The isolation values must win over anything the container environment sets (ADR-19), so that
+    RefreshDatabase can only ever touch the in-memory database:
+      - <env force="true"> sets them for getenv() and $_ENV;
+      - <server> sets them in $_SERVER, which Laravel's Env reads FIRST and where PHP CLI puts the
+        container's variables. force="true" alone does not touch $_SERVER, so without these lines
+        a container variable such as DB_CONNECTION would still win.
+    Keep the two lists identical (tests/Feature/Meta/TestEnvironmentTest.php checks it).
+    tests/TestCase.php refuses to run if any of them did not take effect.
+    cacheResult is off because the code tree is read-only in the test image.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/bootstrap.php"
+         cacheResult="false"
+         colors="true"
+         beStrictAboutOutputDuringTests="true"
+         failOnRisky="true"
+         failOnWarning="true"
+         failOnNotice="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <server name="APP_ENV" value="testing"/>
+        <server name="BROADCAST_CONNECTION" value="null"/>
+        <server name="CACHE_STORE" value="array"/>
+        <server name="DB_CONNECTION" value="sqlite"/>
+        <server name="DB_DATABASE" value=":memory:"/>
+        <server name="DB_URL" value=""/>
+        <server name="HASH_DRIVER" value="argon2id"/>
+        <server name="ARGON_MEMORY" value="1024"/>
+        <server name="ARGON_TIME" value="1"/>
+        <server name="ARGON_THREADS" value="1"/>
+        <server name="LOG_CHANNEL" value="null"/>
+        <server name="LOG_SECURITY_STREAM" value="php://memory"/>
+        <server name="MAIL_MAILER" value="array"/>
+        <server name="QUEUE_CONNECTION" value="sync"/>
+        <server name="SESSION_DRIVER" value="array"/>
+
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <env name="BROADCAST_CONNECTION" value="null" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="DB_CONNECTION" value="sqlite" force="true"/>
+        <env name="DB_DATABASE" value=":memory:" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
+        <env name="HASH_DRIVER" value="argon2id" force="true"/>
+        <!-- Low-cost Argon2id parameters, for speed only: the algorithm stays argon2id (ADR-34). -->
+        <env name="ARGON_MEMORY" value="1024" force="true"/>
+        <env name="ARGON_TIME" value="1" force="true"/>
+        <env name="ARGON_THREADS" value="1" force="true"/>
+        <env name="LOG_CHANNEL" value="null" force="true"/>
+        <!-- The "security" log channel writes to an in-memory stream in tests instead of stderr
+             (config/logging.php); Tests\Support\LogCapture still sees every record. Like the other
+             isolation values, it is set twice: here as a forced <env> and in the <server> block
+             above, so the same value is in place wherever the variable is read from. -->
+        <env name="LOG_SECURITY_STREAM" value="php://memory" force="true"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="PULSE_ENABLED" value="false"/>
+        <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="NIGHTWATCH_ENABLED" value="false"/>
+    </php>
+</phpunit>
