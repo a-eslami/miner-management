@@ -82,7 +82,7 @@ jobs:
           # Categories: fixed test-fixture passwords and tokens; invalid "user:secret@" pool-URL
           # examples; the RFC example TOTP secret; Laravel config and attribute keys such as
           # 'password' => 'hashed' and log event-name constants; a private-key header string
-          # assembled in a test; this
+          # assembled in a test; a commit ID; this
           # workflow's own run line. Anything else fails the gate.
           ALLOWED_TEXT = """
           .github/workflows/security-gate.yml | Secret Keyword | b32c2bca41a94cad260106d5549c2a54bc7bdfb8
@@ -93,6 +93,10 @@ jobs:
           config/fortify.php | Secret Keyword | 5b7dcd14a4faa2cdd54cf6eb8d4bc35da31914a1
           tests/Feature/Accessibility/AccessibleMarkupTest.php | Secret Keyword | 1867ad0d769f98dbb2c03010014792595ebc0eba
           tests/Feature/Accessibility/AccessibleMarkupTest.php | Secret Keyword | a0f4ea7d91495df92bbac2e2149dfb850fe81396
+          tests/Feature/Auth/RegistrationTest.php | Secret Keyword | 1001377bfb4640443b90f31dbd317ce5eb41f5f3
+          tests/Feature/Auth/RegistrationTest.php | Secret Keyword | 393dcc1cdfc33c46e5d0f5bc89e3230261103518
+          tests/Feature/Auth/RegistrationTest.php | Secret Keyword | bb7fad4abed3a10a3bd05388a69ea038f413ba40
+          tests/Feature/Auth/RegistrationTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
           tests/Feature/Auth/SessionLifecycleTest.php | Secret Keyword | 8c89ea6b5c7318e9a7ad562226bcbdf3e6e364b1
           tests/Feature/Auth/SessionLifecycleTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
           tests/Feature/Auth/SignInTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
@@ -101,7 +105,11 @@ jobs:
           tests/Feature/AuthSmoke/AuthPagesTest.php | Secret Keyword | a0f4ea7d91495df92bbac2e2149dfb850fe81396
           tests/Feature/AuthSmoke/AuthPagesTest.php | Secret Keyword | fefda504251b73d30a7cf3d047d241388a3c11b3
           tests/Feature/AuthSmoke/LoginRateLimitTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
+          tests/Feature/AuthSmoke/PasswordAndNameRulesTest.php | Hex High Entropy String | 83420e109c84226c844db544651d4d94b1cfde46
           tests/Feature/AuthSmoke/PasswordConfirmRateLimitTest.php | Secret Keyword | d44f3850430e749fdac28a2f83d0b69eb87aa53a
+          tests/Feature/AuthSmoke/RegistrationTest.php | Secret Keyword | 624a15c2a62f425fc948a568b07d0f3f2d2f1a62
+          tests/Feature/AuthSmoke/RegistrationTest.php | Secret Keyword | 782b810307acfd6a596cae367a3f7bf385dd43a6
+          tests/Feature/AuthSmoke/RegistrationTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
           tests/Feature/AuthSmoke/RememberMeIgnoredTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
           tests/Feature/AuthSmoke/SignInTest.php | Secret Keyword | 8c89ea6b5c7318e9a7ad562226bcbdf3e6e364b1
           tests/Feature/AuthSmoke/SignInTest.php | Secret Keyword | be904bd0224c36c56146b6dbe946aed26b1c62ce
@@ -110,6 +118,8 @@ jobs:
           tests/Feature/Baseline/SecurityLogTest.php | Secret Keyword | e38caa9d4742d1c56643423e9565d9ad0b21de3d
           tests/Feature/Meta/RepositoryHygieneTest.php | Private Key | 27c6929aef41ae2bcadac15ca6abcaff72cda9cd
           tests/Feature/Miners/ChangePoolUrlTest.php | Basic Auth Credentials | 28f850ae66d710d8a0ffe547fd3aff47035e758f
+          tests/Feature/Miners/CreateMinerTest.php | Basic Auth Credentials | 28f850ae66d710d8a0ffe547fd3aff47035e758f
+          tests/Feature/Miners/CreateMinerTest.php | Basic Auth Credentials | e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4
           tests/Feature/MinersSmoke/AddMinerTest.php | Basic Auth Credentials | e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4
           tests/Feature/PoolChangeSmoke/ChangePoolUrlTest.php | Basic Auth Credentials | 28f850ae66d710d8a0ffe547fd3aff47035e758f
           tests/Feature/Privacy/PrivacyJourney.php | Base64 High Entropy String | db9f395cd850a6f4955906448e2c580e621e0a50

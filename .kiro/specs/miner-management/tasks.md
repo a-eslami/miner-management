@@ -857,6 +857,7 @@ One writer at a time. Every fix keeps the suite and Pint green. A changed behavi
   - _Done when:_ both commands succeed and `/up` returns 200 from the clone.
 - [x] 31. Publish to GitHub
   - _Note (2026-12-08): public repository https://github.com/a-eslami/miner-management created; `main` pushed. The README clone URL is filled in. The owner settings below are for the repository owner to apply in GitHub._
+  - _Note (2026-12-08): the first GitHub run passed lint, test and smoke. security-gate failed only on detect-secrets: on Linux it reports 10 more findings than the local Windows scan, all test fixtures (example passwords and validation messages in the registration tests, the invalid `user:secret@` pool-URL examples, the SecLists commit ID). The lead reviewed them as false positives and added them to the allow-list (50 to 60 entries)._
   - Create the public GitHub repository and push.
   - _Owner: lead_
   - _Files: none_
