@@ -631,6 +631,85 @@ at the top of [docker-compose.dev.yml](docker-compose.dev.yml). Tests always run
 container (`docker compose run --rm test`); with the overlay enabled they run against the working
 tree.
 
+## Code review exercise (Part 2)
+
+The list of problems in the two given controller methods, and a fixed version of each, is in
+[docs/code-review.md](docs/code-review.md).
+
+## Deploying to a fresh Ubuntu server (Part 3)
+
+This is how I would run this app in production on a fresh Ubuntu 24.04 LTS server. The app already
+runs in Docker, so the host only needs Docker, a TLS reverse proxy and a firewall.
+
+- **Base system.**
+  - Create a non-root admin user with SSH key login.
+  - Turn off password and root SSH login.
+  - Turn on `unattended-upgrades` for security updates.
+- **Firewall.** `ufw default deny incoming`, then allow only SSH (ideally from known IPs only),
+  80 and 443. Also add `fail2ban` for SSH. The app stack itself listens only on `127.0.0.1`, so
+  it is never reachable from outside directly.
+- **App (PHP and its web server).**
+  - Install Docker Engine from Docker's own apt repository.
+  - Clone the repository and run `docker compose up --build --wait`. That brings up PHP 8.4-FPM
+    (read-only, non-root) and nginx, as on a laptop.
+  - For production, set `APP_URL=https://your-domain` and `SESSION_SECURE_COOKIE=true`.
+  - Trust only the host proxy's address, so the audit log records real client IPs (RR3).
+- **Web server and SSL.**
+  - Host nginx is the only public listener: ports 80 and 443, proxying to `127.0.0.1:8000`.
+  - Use a Let's Encrypt certificate from `certbot --nginx`, which renews automatically through
+    its systemd timer.
+  - Redirect HTTP to HTTPS, add HSTS, set `client_max_body_size 12m`, and turn off
+    `server_tokens`.
+- **Monitoring.**
+  - An uptime check on `/up`.
+  - Container logs, including the JSON security events, shipped off the host.
+
+**Backups that someone with access to the web server cannot read or delete.**
+
+- **What to back up:**
+  - the SQLite database, as a consistent snapshot taken with `sqlite3 … ".backup"` (or
+    `VACUUM INTO`) from the app container;
+  - `storage/app/private` (the pictures);
+  - `storage/app.key`. Without the key, the encrypted 2FA secrets cannot be restored.
+- **Cannot read:** each backup is encrypted on the server with
+  [age](https://github.com/FiloSottile/age) to a public key. The private key never touches the
+  server; it lives offline or in a password manager. Someone who takes over the web server can
+  create new backups but cannot decrypt old ones.
+- **Cannot delete (push model):** upload to an S3-compatible bucket with versioning and
+  Object Lock in compliance mode, for example 30 days. The server's access key may only
+  `PutObject`: no `Get`, `List` or `Delete`. A lifecycle rule handles retention, not the server.
+- **Alternative (pull model):** a separate backup host pulls the encrypted file over SSH with a
+  forced-command, read-only key. The web server then holds no credentials for the backup storage
+  at all.
+- **Prove it works:**
+  - a nightly systemd timer;
+  - an alert if the newest backup is older than 26 hours;
+  - a restore test into a throwaway container every month.
+
+## AI workflow (Part 4)
+
+- **Tool:** [Claude Code](https://claude.com/claude-code) (Claude Opus 5.5), used in a spec-first
+  workflow. One lead session wrote the requirements, design and task list, and I approved each
+  phase. Specialist agents implemented the tasks: backend, test, DevOps, CI/CD and security. A
+  separate code-review agent and a security agent checked the work at each gate. I approved every
+  install, image pull, commit and push.
+- **One thing it got wrong:**
+  - The AI wrote the CI secret-scan job (detect-secrets) with an allow-list of known false
+    positives, which are test passwords and example URLs like `user:secret@pool`.
+  - It built that list from a scan run on my Windows machine and assumed that CI would see the
+    same findings.
+  - It did not. The first GitHub Actions run of `security-gate` failed: on Linux, detect-secrets
+    reported 10 more findings than the local scan.
+- **How I caught it:**
+  - The required `security-gate` job failed on the very first push. I read the file and line for
+    each finding in the run's annotations.
+  - All 10 were fixed test values: example passwords and validation messages in the registration
+    tests, the invalid `user:secret@` pool-URL examples, and the commit ID of the password list.
+    None was a real secret.
+  - They were added to the allow-list, and the next run passed.
+  - Lesson: a check that matters has to be proven in the environment where it runs, not only in
+    the one where it was written.
+
 ## Where the spec lives
 
 The app was written spec-first (Kiro-style): steering documents, then requirements, design and a
